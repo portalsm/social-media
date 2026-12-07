@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agendamentos da DM</title>
+<meta name="robots" content="noindex">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--verde:#1f4d3a;--creme:#f7f3ec;--areia:#e9e1d4;--ink:#1c2420;--mute:#5d665f;--lar:#e8742c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--creme);color:var(--ink);font:16px/1.5 Outfit,system-ui,sans-serif}
+.wrap{max-width:900px;margin:0 auto;padding:24px 16px}
+h1{font-size:26px;margin:0 0 4px}
+.sub{color:var(--mute);margin:0 0 18px}
+.barra{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.barra label{display:flex;gap:6px;align-items:center;font-size:15px}
+button,select{font:inherit;border:1.5px solid var(--areia);border-radius:10px;padding:8px 12px;background:#fff;color:var(--ink);min-height:40px;cursor:pointer}
+h2{font-size:17px;margin:22px 0 8px;color:var(--verde)}
+table{width:100%;border-collapse:collapse;background:#fff;border-radius:12px;overflow:hidden}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--areia);font-size:15px}
+th{font-weight:600;color:var(--mute);font-size:13px}
+td.h{font-weight:700;white-space:nowrap}
+a{color:var(--verde);font-weight:600}
+.msg{background:#fff;border-radius:12px;padding:18px}
+@media(max-width:600px){thead{display:none}tr{display:grid;padding:8px 0;border-bottom:1px solid var(--areia)}td{border:0;padding:3px 12px}}
+</style>
+</head>
+<body><div class="wrap">
+<h1>Atendimentos por DM - Nati</h1>
+<p class="sub">Quem agendou pela página dos stories (palavra EXPERIÊNCIA). Até 3 pessoas por horário.</p>
+<div class="barra">
+  <label><input type="checkbox" id="passados"> Mostrar horários que já passaram</label>
+  <button type="button" id="atualizar">Atualizar</button>
+  <span id="total" class="sub" style="margin:0"></span>
+</div>
+<div id="lista"><div class="msg">Carregando...</div></div>
+</div>
+<script>
+{
+const SB='https://xqsaddtvhrzxjvjasgfz.supabase.co';
+const KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inhxc2FkZHR2aHJ6eGp2amFzZ2Z6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQzNDA1NzksImV4cCI6MjEwOTkxNjU3OX0.OqMBHBfIDbCx2EXeosgQZ5DrCd0u7W0Tyw9UjuZ-vSU';
+const LS='sb-xqsaddtvhrzxjvjasgfz-auth-token';
+const TZ='America/Sao_Paulo';
+const $=id=>document.getElementById(id);
+const fDia=new Intl.DateTimeFormat('pt-BR',{timeZone:TZ,weekday:'long',day:'2-digit',month:'2-digit'});
+const fHora=new Intl.DateTimeFormat('pt-BR',{timeZone:TZ,hour:'2-digit',minute:'2-digit'});
+const STATUS=['agendado','atendido','faltou','cancelado'];
+function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+async function token(){
+  let s=null;try{s=JSON.parse(localStorage.getItem(LS))}catch(e){}
+  if(!s||!s.access_token)return null;
+  if(s.expires_at&&s.expires_at*1000<Date.now()+60000&&s.refresh_token){
+    const r=await fetch(SB+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:s.refresh_token})});
+    if(!r.ok)return null;s=await r.json();try{localStorage.setItem(LS,JSON.stringify(s))}catch(e){}
+  }
+  return s.access_token;
+}
+async function api(path,opt={}){
+  const t=await token();if(!t)throw new Error('login');
+  const r=await fetch(SB+'/rest/v1/'+path,{...opt,headers:{apikey:KEY,Authorization:'Bearer '+t,'Content-Type':'application/json',...(opt.headers||{})}});
+  if(!r.ok)throw new Error('erro');return r.status===204?null:r.json();
+}
+async function carregar(){
+  const lista=$('lista');
+  try{
+    let q='agendamentos?select=id,inicio,nome,instagram,whatsapp,status&order=inicio.asc';
+    if(!$('passados').checked)q+='&inicio=gte.'+new Date(Date.now()-3600000).toISOString();
+    const rows=await api(q);
+    $('total').textContent=rows.filter(r=>r.status==='agendado').length+' agendados';
+    lista.replaceChildren();
+    if(!rows.length){lista.append(el('div','msg','Ninguém agendou ainda.'));return}
+    const grupos=new Map();
+    for(const r of rows){const k=fDia.format(new Date(r.inicio));if(!grupos.has(k))grupos.set(k,[]);grupos.get(k).push(r)}
+    for(const [dia,rs] of grupos){
+      lista.append(el('h2',null,dia));
+      const tb=el('table');const th=el('thead');const tr=el('tr');
+      for(const h of ['Hora','Nome','Instagram','WhatsApp','Status'])tr.append(el('th',null,h));th.append(tr);tb.append(th);
+      const body=el('tbody');
+      for(const r of rs){
+        const row=el('tr');row.append(el('td','h',fHora.format(new Date(r.inicio))),el('td',null,r.nome||'-'));
+        const ig=el('td');const a=el('a',null,'@'+r.instagram);a.href='https://ig.me/m/'+encodeURIComponent(r.instagram);a.target='_blank';a.rel='noopener';ig.append(a);
+        const wa=el('td');const b=el('a',null,r.whatsapp);const n=r.whatsapp.length<=11?'55'+r.whatsapp:r.whatsapp;b.href='https://wa.me/'+n;b.target='_blank';b.rel='noopener';wa.append(b);
+        const st=el('td');const sel=el('select');sel.setAttribute('aria-label','Status');
+        for(const s of STATUS){const o=el('option',null,s);o.value=s;if(s===r.status)o.selected=true;sel.append(o)}
+        sel.addEventListener('change',async()=>{sel.disabled=true;try{await api('agendamentos?id=eq.'+r.id,{method:'PATCH',body:JSON.stringify({status:sel.value})});r.status=sel.value}catch(e){sel.value=r.status}sel.disabled=false;$('total').textContent=rows.filter(x=>x.status==='agendado').length+' agendados'});
+        st.append(sel);row.append(ig,wa,st);body.append(row);
+      }
+      tb.append(body);lista.append(tb);
+    }
+  }catch(e){
+    lista.replaceChildren(el('div','msg',e.message==='login'?'Entre no Portal Social Media com o seu login e depois abra esta página de novo.':'Não consegui carregar agora. Tenta atualizar.'));
+  }
+}
+$('atualizar').addEventListener('click',carregar);$('passados').addEventListener('change',carregar);
+carregar();
+}
+</script>
+</body></html>
